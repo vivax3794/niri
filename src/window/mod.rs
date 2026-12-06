@@ -129,6 +129,9 @@ pub struct ResolvedWindowRules {
     /// Override whether to set the Tiled xdg-toplevel state on the window.
     pub tiled_state: Option<bool>,
 
+    /// Whether this window's column resizes to fill the space left by a focused neighbor.
+    pub filler: Option<bool>,
+
     /// Keep sending frame callbacks at this FPS even when this window is invisible.
     pub offscreen_fps: f64,
 
@@ -180,6 +183,13 @@ impl<'a> WindowRef<'a> {
             // window rule, rather than relying on a different is-floating rule.
             WindowRef::Unmapped(_) => false,
             WindowRef::Mapped(mapped) => mapped.is_floating(),
+        }
+    }
+
+    pub fn is_filler(self) -> bool {
+        match self {
+            WindowRef::Unmapped(_) => false,
+            WindowRef::Mapped(mapped) => mapped.is_filler(),
         }
     }
 
@@ -325,6 +335,12 @@ impl ResolvedWindowRules {
                 if let Some(x) = rule.tiled_state {
                     resolved.tiled_state = Some(x);
                 }
+                // A rule matching on is-filler that also sets filler would flip the window's
+                // filler state on every recompute.
+                let matches_on_filler = rule.matches.iter().any(|m| m.is_filler.is_some());
+                if let Some(x) = rule.filler.filter(|_| !matches_on_filler) {
+                    resolved.filler = Some(x);
+                }
                 if let Some(x) = rule.offscreen_fps {
                     resolved.offscreen_fps = x.0;
                 }
@@ -461,6 +477,12 @@ fn window_matches(window: WindowRef, role: &XdgToplevelSurfaceRoleAttributes, m:
 
     if let Some(is_floating) = m.is_floating {
         if window.is_floating() != is_floating {
+            return false;
+        }
+    }
+
+    if let Some(is_filler) = m.is_filler {
+        if window.is_filler() != is_filler {
             return false;
         }
     }

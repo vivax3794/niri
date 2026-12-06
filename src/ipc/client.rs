@@ -746,6 +746,7 @@ fn print_window(window: &Window) {
         window_size,
         tile_pos_in_workspace_view,
         window_offset_in_tile,
+        is_filler,
     } = window.layout;
 
     println!("  Layout:");
@@ -757,6 +758,10 @@ fn print_window(window: &Window) {
 
     if let Some(pos) = pos_in_scrolling_layout {
         println!("    Scrolling position: column {}, tile {}", pos.0, pos.1);
+    }
+
+    if is_filler {
+        println!("    Filler column: yes");
     }
 
     if let Some(pos) = tile_pos_in_workspace_view {

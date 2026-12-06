@@ -1,3 +1,56 @@
+> [!WARNING]
+> **This is a personal fork of [niri](https://github.com/niri-wm/niri), not niri itself.**
+>
+> Everything this fork adds was written by an AI model ("vibecoded").
+> The fork's owner has **not reviewed** the code and does not plan to.
+> Its only testing is the automated layout tests in `src/layout/tests/fork.rs`.
+> Use it at your own risk, and report bugs here, not upstream.
+
+## Fork additions
+
+Both are off unless configured.
+
+### `anchor-right-on-shrink`
+
+```kdl
+layout {
+    anchor-right-on-shrink
+}
+```
+
+When the focused column touches the right edge of the screen and gets narrower, its right edge stays where it is and the columns to its left slide into view.
+Without this, the left edge stays and empty space opens up on the right.
+The view never scrolls past the left edge of the first column.
+
+### Filler columns
+
+A filler column resizes so that it and the focused column next to it exactly fill the screen.
+With `terminal | nvim (filler) | browser`, focusing the terminal shows `terminal + nvim`, and focusing the browser shows `nvim + browser`.
+Resizing the focused neighbor resizes the filler with it.
+
+```kdl
+window-rule {
+    match app-id="nvim"
+    filler true
+}
+
+binds {
+    Mod+Shift+F { toggle-column-filler; }
+}
+```
+
+- `filler true` marks a window's column as a filler. The column's active window decides.
+- `match is-filler=true` matches windows in filler columns, for styling them with the usual rule options (`border`, `focus-ring`, `opacity`, ...). A rule that uses this matcher can't set `filler` itself.
+- `toggle-column-filler` (also `niri msg action toggle-column-filler`) flips the focused column, overriding the window rule.
+- Only columns directly next to the focused one resize.
+- A focused filler keeps its current width.
+- If fillers are on both sides, they split the remaining space evenly.
+- A filler is left alone if it would drop below its minimum width, and when either column is fullscreen, maximized or a tabbed column with several windows.
+- Doesn't apply with `center-focused-column "always"`.
+- `niri msg windows` shows `Filler column: yes` for windows in a filler column; the JSON output has `layout.is_filler`.
+
+---
+
 <h1 align="center"><img alt="niri" src="https://github.com/user-attachments/assets/07d05cd0-d5dc-4a28-9a35-51bae8f119a0"></h1>
 <p align="center">A scrollable-tiling Wayland compositor.</p>
 <p align="center">

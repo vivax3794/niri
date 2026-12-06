@@ -189,6 +189,9 @@ pub struct Column<W: LayoutElement> {
     /// Whether this column is full-width.
     is_full_width: bool,
 
+    /// Override of the `filler` window rule set by `toggle-column-filler`.
+    filler_override: Option<bool>,
+
     /// Whether this column is going to be fullscreen.
     ///
     /// This is the compositor-side fullscreen state, so it changes immediately upon
@@ -712,6 +715,38 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         }
     }
 
+    /// Computes the view offset that keeps the active column's right edge in place after it
+    /// shrank from `prev_width`.
+    ///
+    /// Returns `None` unless `anchor-right-on-shrink` is enabled and the column's right edge was
+    /// flush with (or past) the right edge of the working area before shrinking. The view never
+    /// scrolls past the left edge of the first column.
+    fn right_anchored_view_offset(&self, prev_width: f64) -> Option<f64> {
+        if !self.options.layout.anchor_right_on_shrink || self.is_centering_focused_column() {
+            return None;
+        }
+
+        let idx = self.active_column_idx;
+        let shrink = prev_width - self.data[idx].width;
+        if shrink <= 0. {
+            return None;
+        }
+
+        let gap = self.options.layout.gaps;
+        let area = self.working_area;
+        let pixel = 1. / self.scale;
+
+        let view_offset = self.view_offset.target();
+        let prev_right = prev_width - view_offset + gap;
+        if prev_right < area.loc.x + area.size.w - pixel {
+            return None;
+        }
+
+        let min_offset = -self.column_x(idx) - gap - area.loc.x;
+        let new_offset = (view_offset - shrink).max(f64::min(view_offset, min_offset));
+        Some(new_offset)
+    }
+
     fn animate_view_offset(&mut self, idx: usize, new_view_offset: f64) {
         self.animate_view_offset_with_config(
             idx,
@@ -830,6 +865,8 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             self.activate_prev_column_on_removal = None;
             self.view_offset_to_restore = None;
             self.interactive_resize = None;
+
+            self.fill_filler_neighbors(config);
         }
     }
 
@@ -1430,9 +1467,19 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                     self.animate_view_offset_with_config(col_idx, prev_offset, config);
                 }
 
+                if resize.is_none() && was_normal && is_normal {
+                    if let Some(new_offset) = self.right_anchored_view_offset(prev_width) {
+                        self.animate_view_offset_with_config(col_idx, new_offset, config);
+                    }
+                }
+
                 // FIXME: we will want to skip the animation in some cases here to make continuously
                 // resizing windows not look janky.
                 self.animate_view_offset_to_column_with_config(None, col_idx, None, config);
+
+                if offset != 0. && resize.is_none() && is_normal {
+                    self.fill_filler_neighbors(config);
+                }
             }
         }
     }
@@ -2508,6 +2555,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                             // Our indices are 1-based, consistent with the actions.
                             pos_in_scrolling_layout: Some((col_idx + 1, tile_idx + 1)),
                             tile_pos_in_workspace_view: Some(pos.into()),
+                            is_filler: col.is_filler(),
                             ..tile.ipc_layout_template()
                         };
 
@@ -2925,6 +2973,69 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         self.animate_view_offset(self.active_column_idx, new_view_x - active_col_x.unwrap());
         // Just in case.
         self.animate_view_offset_to_column(None, self.active_column_idx, None);
+    }
+
+    pub fn toggle_column_filler(&mut self) {
+        if self.columns.is_empty() {
+            return;
+        }
+
+        self.columns[self.active_column_idx].toggle_filler();
+    }
+
+    /// Resizes filler columns next to the active column so that, together with it, they take up
+    /// the whole working area, and moves the view to show exactly that group.
+    fn fill_filler_neighbors(&mut self, config: niri_config::Animation) {
+        if self.columns.is_empty() || self.is_centering_focused_column() {
+            return;
+        }
+
+        let idx = self.active_column_idx;
+        if !self.columns[idx].pending_sizing_mode().is_normal() {
+            return;
+        }
+
+        let is_fillable = |col: &Column<W>| {
+            col.is_filler()
+                && col.pending_sizing_mode().is_normal()
+                && !(col.display_mode == ColumnDisplay::Tabbed && col.tiles.len() > 1)
+        };
+        let left = idx
+            .checked_sub(1)
+            .filter(|&i| is_fillable(&self.columns[i]));
+        let right =
+            Some(idx + 1).filter(|&i| i < self.columns.len() && is_fillable(&self.columns[i]));
+
+        let fillers = usize::from(left.is_some()) + usize::from(right.is_some());
+        if fillers == 0 {
+            return;
+        }
+
+        let gap = self.options.layout.gaps;
+        let area = self.working_area;
+        let active_width = self.columns[idx].target_width();
+        let available = area.size.w - active_width - gap * (fillers + 2) as f64;
+        let filler_width = (available / fillers as f64).floor();
+
+        let left_filled = left.is_some_and(|i| self.columns[i].fill_width(filler_width));
+        let right_filled = right.is_some_and(|i| self.columns[i].fill_width(filler_width));
+        if !left_filled && !right_filled {
+            return;
+        }
+
+        for col in [left.filter(|_| left_filled), right.filter(|_| right_filled)]
+            .into_iter()
+            .flatten()
+        {
+            cancel_resize_for_column(&mut self.interactive_resize, &mut self.columns[col]);
+        }
+
+        let active_x = if left_filled {
+            gap + filler_width + gap
+        } else {
+            gap
+        };
+        self.animate_view_offset_with_config(idx, -active_x - area.loc.x, config);
     }
 
     pub fn set_fullscreen(&mut self, window: &W::Id, is_fullscreen: bool) -> bool {
@@ -3757,12 +3868,14 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                     })
             };
 
+            let is_filler = col.is_filler();
             for (tile_idx, tile) in col.tiles.iter_mut().enumerate() {
                 let win = tile.window_mut();
 
                 let active_in_column = col.active_tile_idx == tile_idx;
                 win.set_active_in_column(active_in_column);
                 win.set_floating(false);
+                win.set_filler(is_filler);
 
                 let mut active = is_active && self.active_column_idx == col_idx;
                 if self.options.deactivate_unfocused_windows {
@@ -4055,6 +4168,7 @@ impl<W: LayoutElement> Column<W> {
             width,
             preset_width_idx,
             is_full_width,
+            filler_override: None,
             is_pending_maximized: false,
             is_pending_fullscreen: false,
             display_mode,
@@ -5049,6 +5163,49 @@ impl<W: LayoutElement> Column<W> {
         }
 
         self.update_tile_sizes(true);
+    }
+
+    /// Width this column is asking its windows to take, including decorations.
+    ///
+    /// Available as soon as the width is set, before the windows commit the configured size.
+    fn target_width(&self) -> f64 {
+        let width = if self.is_full_width {
+            ColumnWidth::Proportion(1.)
+        } else {
+            self.width
+        };
+        self.resolve_column_width(width) + self.extra_size().w
+    }
+
+    pub fn is_filler(&self) -> bool {
+        self.filler_override.unwrap_or_else(|| {
+            self.tiles[self.active_tile_idx].window().rules().filler == Some(true)
+        })
+    }
+
+    fn toggle_filler(&mut self) {
+        self.filler_override = Some(!self.is_filler());
+    }
+
+    /// Sets this column's width so that it takes up exactly `width` including its decorations.
+    ///
+    /// Returns `false` without changing anything if `width` is below the column's minimum.
+    fn fill_width(&mut self, width: f64) -> bool {
+        let min_width = self
+            .tiles
+            .iter()
+            .map(|tile| tile.min_size_nonfullscreen().w)
+            .fold(1., f64::max);
+        let width = width - self.extra_size().w;
+        if width < min_width {
+            return false;
+        }
+
+        self.width = ColumnWidth::Fixed(width);
+        self.preset_width_idx = None;
+        self.is_full_width = false;
+        self.update_tile_sizes(true);
+        true
     }
 
     fn set_column_width(&mut self, change: SizeChange, tile_idx: Option<usize>, animate: bool) {

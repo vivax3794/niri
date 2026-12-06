@@ -16,6 +16,7 @@ use smithay::utils::Rectangle;
 use super::*;
 
 mod animations;
+mod fork;
 mod fullscreen;
 
 impl<W: LayoutElement> Default for Layout<W> {
@@ -232,6 +233,8 @@ impl LayoutElement for TestWindow {
     fn set_active_in_column(&mut self, _active: bool) {}
 
     fn set_floating(&mut self, _floating: bool) {}
+
+    fn set_filler(&mut self, _filler: bool) {}
 
     fn sizing_mode(&self) -> SizingMode {
         self.0.sizing_mode.get()
@@ -653,6 +656,7 @@ enum Op {
         id: Option<usize>,
     },
     ExpandColumnToAvailableWidth,
+    ToggleColumnFiller,
     ToggleWindowFloating {
         #[proptest(strategy = "proptest::option::of(1..=5usize)")]
         id: Option<usize>,
@@ -1447,6 +1451,7 @@ impl Op {
                 layout.reset_window_height(id.as_ref());
             }
             Op::ExpandColumnToAvailableWidth => layout.expand_column_to_available_width(),
+            Op::ToggleColumnFiller => layout.toggle_column_filler(),
             Op::ToggleWindowFloating { id } => {
                 let id = id.filter(|id| layout.has_window(id));
                 layout.toggle_window_floating(id.as_ref());
@@ -4888,6 +4893,7 @@ prop_compose! {
         center_focused_column in prop::option::of(arbitrary_center_focused_column()),
         always_center_single_column in prop::option::of(any::<bool>().prop_map(Flag)),
         empty_workspace_above_first in prop::option::of(any::<bool>().prop_map(Flag)),
+        anchor_right_on_shrink in prop::option::of(any::<bool>().prop_map(Flag)),
     ) -> niri_config::LayoutPart {
         niri_config::LayoutPart {
             gaps,
@@ -4895,6 +4901,7 @@ prop_compose! {
             center_focused_column,
             always_center_single_column,
             empty_workspace_above_first,
+            anchor_right_on_shrink,
             focus_ring,
             border,
             shadow,

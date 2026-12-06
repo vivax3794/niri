@@ -240,6 +240,7 @@ pub trait LayoutElement {
     fn set_activated(&mut self, active: bool);
     fn set_active_in_column(&mut self, active: bool);
     fn set_floating(&mut self, floating: bool);
+    fn set_filler(&mut self, filler: bool);
     fn set_bounds(&self, bounds: Size<i32, Logical>);
     fn is_ignoring_opacity_window_rule(&self) -> bool;
 
@@ -3270,6 +3271,13 @@ impl<W: LayoutElement> Layout<W> {
             return;
         };
         workspace.expand_column_to_available_width();
+    }
+
+    pub fn toggle_column_filler(&mut self) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.toggle_column_filler();
     }
 
     pub fn toggle_window_floating(&mut self, window: Option<&W::Id>) {

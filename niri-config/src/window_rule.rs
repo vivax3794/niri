@@ -83,6 +83,8 @@ pub struct WindowRule {
     #[knuffel(child, unwrap(argument))]
     pub tiled_state: Option<bool>,
     #[knuffel(child, unwrap(argument))]
+    pub filler: Option<bool>,
+    #[knuffel(child, unwrap(argument))]
     pub offscreen_fps: Option<FloatOrInt<0, 30>>,
     #[knuffel(child, default)]
     pub background_effect: BackgroundEffectRule,
@@ -150,6 +152,8 @@ pub struct Match {
     pub is_active_in_column: Option<bool>,
     #[knuffel(property)]
     pub is_floating: Option<bool>,
+    #[knuffel(property)]
+    pub is_filler: Option<bool>,
     #[knuffel(property)]
     pub is_window_cast_target: Option<bool>,
     #[knuffel(property)]

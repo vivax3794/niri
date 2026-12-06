@@ -1013,6 +1013,8 @@ pub enum Action {
     },
     /// Expand the focused column to space not taken up by other fully visible columns.
     ExpandColumnToAvailableWidth {},
+    /// Toggle whether the focused column fills the space left by a focused neighbor.
+    ToggleColumnFiller {},
     /// Switch between keyboard layouts.
     SwitchLayout {
         /// Layout to switch to.
@@ -1706,6 +1708,9 @@ pub struct WindowLayout {
     /// the distance from the corner of the black backdrop to the corner of the (centered) window
     /// contents.
     pub window_offset_in_tile: (f64, f64),
+    /// Whether the window's column is a filler column in the scrolling layout.
+    #[serde(default)]
+    pub is_filler: bool,
 }
 
 /// Output configuration change result.
